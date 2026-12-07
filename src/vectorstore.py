@@ -47,7 +47,7 @@ class VectorStore:
         with open(meta_path, "wb") as f:
             pickle.dump(self.metadata, f)
 
-        print(f"VectorStore saved → {save_dir}")
+        print(f"VectorStore saved to {save_dir}")
 
     @classmethod
     def load(cls, save_dir: str, embedding_dim: int) -> "VectorStore":

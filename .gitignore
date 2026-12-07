@@ -37,3 +37,7 @@ Thumbs.db
 
 # Outputs (optional — keep sample_results.md)
 outputs/evaluation_results.md
+
+# Dataset and generated index: fetched/rebuilt by scripts/get_data.py
+data/pdfs/
+faiss_index/
