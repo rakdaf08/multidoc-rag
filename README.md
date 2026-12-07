@@ -45,32 +45,46 @@ question out of the window.
 
 ## Results
 
-Indexed on a Kaggle T4 over the full source dataset:
+Indexed on a Kaggle T4 over the full source dataset
+(`notebook/rag_pipeline-kaggle.ipynb`, outputs in `outputs/`):
 
 | | |
 | --- | --- |
-| PDFs indexed | 960 |
-| Chunks embedded | 81,539 |
+| PDFs indexed | 958 |
+| Chunks embedded | 95,727 |
 | Vector dimensions | 384 |
 | Index type | FAISS `IndexFlatIP` (exact search) |
 
-Retrieval quality on the evaluation questions, measured as cosine similarity of
-the top-ranked chunk (`outputs/kaggle_evaluation_results.md`):
+Retrieval quality on the evaluation questions, as cosine similarity of the
+top-ranked chunk (`outputs/evaluation_results.md`):
 
-| Question | Top score | Source page |
-| --- | --- | --- |
-| Main topic of the first document | 0.523 | p. 96 |
-| Summarise key points of the collection | 0.468 | p. 5 |
-| Information about any technical topic | 0.583 | p. 69 |
-| Conclusions or recommendations | 0.593 | p. 3 |
-| Data, statistics, or numbers mentioned | 0.561 | p. 2 |
+| Question | Top score |
+| --- | --- |
+| Main topic of the first document | 0.491 |
+| Summarise key points of the collection | 0.468 |
+| Information about any technical topic | 0.504 |
+| Conclusions or recommendations | 0.593 |
+| Data, statistics, or numbers mentioned | 0.588 |
+| **mean** | **0.529** |
 
-**Retrieval works; the generator is the bottleneck.** The retrieved pages are
-consistently on-topic and the citations point at real content. The answers
-TinyLlama writes from them are weak — "the main topic discussed in the
-documents is the relevance of documents" is a fair sample. That is the expected
-ceiling for a 1.1B model, not a retrieval failure, and it is the honest result
-of choosing a model that runs on a laptop CPU.
+**What the numbers do and do not say.** Every question retrieves on-topic
+pages and the citations point at real content. But a similarity score measures
+whether the retrieved chunk resembles the question, not whether the answer is
+correct — this corpus has no ground-truth answers, so there is no accuracy
+figure here, and none should be inferred.
+
+**Answer quality is the limitation, and it moved.** Before chunks were snapped
+to word boundaries, the system answered "what is the main topic?" with *"the
+main topic discussed in the documents is the relevance of documents"*. After,
+the same question returns *"the Memorandum of Understanding between the United
+States Department of Energy and the National Nuclear Security Administration"*.
+Mean retrieval score fell slightly over that change (0.545 to 0.529) while the
+answers improved: shorter, word-aligned chunks match a broad query a little
+less closely but give the generator cleaner context. Retrieval score and answer
+quality are not the same axis.
+
+TinyLlama is still the ceiling. It summarises retrieved text adequately and
+does not reason over it.
 
 Because the stages are decoupled, swapping the generator is a one-line change
 in `rag_pipeline.py` (`LLM_MODEL`); the index and retrieval do not change.

@@ -94,25 +94,35 @@ multidoc-rag/
 
 ## Hasil
 
-Diindeks di Kaggle T4 pada dataset sumber penuh: **960 PDF**, **81.539 chunk**,
+Diindeks di Kaggle T4 pada dataset sumber penuh: **958 PDF**, **95.727 chunk**,
 384 dimensi, FAISS `IndexFlatIP` (pencarian eksak).
 
 Skor kemiripan kosinus chunk peringkat teratas untuk tiap pertanyaan evaluasi
-(`outputs/kaggle_evaluation_results.md`):
+(`outputs/evaluation_results.md`):
 
 | Pertanyaan | Skor teratas |
 | --- | --- |
-| Topik utama dokumen pertama | 0,523 |
+| Topik utama dokumen pertama | 0,491 |
 | Ringkasan poin penting koleksi | 0,468 |
-| Informasi tentang topik teknis | 0,583 |
+| Informasi tentang topik teknis | 0,504 |
 | Kesimpulan atau rekomendasi | 0,593 |
-| Data, statistik, atau angka | 0,561 |
+| Data, statistik, atau angka | 0,588 |
+| **rata-rata** | **0,529** |
 
-**Pengambilan dokumennya bekerja; generatornya yang jadi batas.** Halaman yang
-diambil konsisten relevan dan sitasinya menunjuk isi yang benar. Jawaban yang
-ditulis TinyLlama dari halaman itu lemah — itu batas wajar model 1,1 miliar
-parameter, bukan kegagalan pengambilan. Karena tiap tahap terpisah, mengganti
-generator cukup satu baris di `rag_pipeline.py` (`LLM_MODEL`).
+**Yang tidak diukur angka ini.** Skor kemiripan mengukur seberapa mirip chunk
+yang diambil dengan pertanyaannya, bukan apakah jawabannya benar. Korpus ini
+tidak punya kunci jawaban, jadi tidak ada angka akurasi di sini.
+
+**Kualitas jawaban membaik setelah chunk dipotong di batas kata.** Sebelumnya
+"apa topik utamanya?" dijawab *"topik utama dokumen adalah relevansi dokumen"*;
+sekarang jawabannya menyebut Memorandum of Understanding antara Department of
+Energy dan National Nuclear Security Administration. Rata-rata skor pengambilan
+justru turun sedikit (0,545 ke 0,529) sementara jawabannya membaik: chunk yang
+lebih pendek sedikit kurang mirip dengan pertanyaan luas, tapi konteksnya lebih
+bersih untuk generator.
+
+TinyLlama tetap jadi batasnya. Mengganti generator cukup satu baris di
+`rag_pipeline.py` (`LLM_MODEL`).
 
 ---
 
