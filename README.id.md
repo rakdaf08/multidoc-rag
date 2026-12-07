@@ -8,6 +8,15 @@ Chatbot berbasis **Retrieval-Augmented Generation (RAG)** yang menjawab pertanya
 
 ---
 
+## Tampilan
+
+![Antarmuka Streamlit menjawab sebuah pertanyaan, dengan sumbernya terbuka](screenshot.png)
+
+Tiap jawaban menyertakan chunk asalnya: nama berkas, nomor halaman, dan skor
+kemiripan yang membuatnya masuk ke konteks.
+
+---
+
 ## Arsitektur
 
 ![Diagram arsitektur](Flowchart.png)

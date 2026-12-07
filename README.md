@@ -10,6 +10,11 @@ and swappable.
 > Want to run it? [**RUNBOOK.md**](RUNBOOK.md) is a step-by-step guide covering
 > local, Kaggle, and split execution.
 
+![The Streamlit interface answering a question, with the retrieved sources expanded](screenshot.png)
+
+Every answer carries the chunks it came from: filename, page number, and the
+similarity score that put each one in the context.
+
 ## How it works
 
 ```
