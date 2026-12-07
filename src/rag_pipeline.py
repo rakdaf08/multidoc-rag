@@ -22,6 +22,13 @@ CHUNK_SIZE = 500
 CHUNK_OVERLAP = 100
 TOP_K = 5
 
+# Minimum cosine similarity for the top result to be considered relevant.
+# Below this, we return the fallback answer without calling the LLM.
+SCORE_THRESHOLD = 0.3
+
+# TinyLlama's context window. Prompt + generated tokens must fit within this.
+MODEL_MAX_TOKENS = 2048
+
 FALLBACK_ANSWER = "I could not find relevant information in the document collection."
 
 PROMPT_TEMPLATE = """\
@@ -94,7 +101,7 @@ class RAGPipeline:
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
         self.llm = AutoModelForCausalLM.from_pretrained(
             model_name,
-            torch_dtype=torch.float16 if self.device == "cuda" else torch.float32,
+            dtype=torch.float16 if self.device == "cuda" else torch.float32,
             device_map="auto" if self.device == "cuda" else None,
             **quant_kwargs,
         )
@@ -155,8 +162,40 @@ class RAGPipeline:
 
         # Retrieve
         raw_results = self.retriever.retrieve(question, top_k=self.top_k)
+
+        # Relevance gate: if nothing was retrieved or the best match is below
+        # the similarity threshold, return the fallback without calling the LLM.
+        if not raw_results or raw_results[0][1] < SCORE_THRESHOLD:
+            return {
+                "question": question,
+                "answer": FALLBACK_ANSWER,
+                "sources": [],
+                "raw_results": [],
+            }
+
         context = self.retriever.format_context(raw_results)
         citations = self.retriever.format_citations(raw_results)
+
+        max_new_tokens = 512 if self.device == "cuda" else 256
+
+        # Truncate the context so prompt + answer fit inside the model window.
+        # Budget = window - answer room - the prompt scaffolding (template +
+        # question, with an empty context).
+        scaffold = PROMPT_TEMPLATE.format(
+            fallback=FALLBACK_ANSWER, context="", question=question
+        )
+        scaffold_tokens = len(self.tokenizer(scaffold)["input_ids"])
+        context_budget = MODEL_MAX_TOKENS - max_new_tokens - scaffold_tokens
+
+        context_ids = self.tokenizer(context)["input_ids"]
+        if context_budget > 0 and len(context_ids) > context_budget:
+            context = self.tokenizer.decode(
+                context_ids[:context_budget], skip_special_tokens=True
+            )
+            print(
+                f"[WARN] Context truncated to {context_budget} tokens "
+                "to fit the model window."
+            )
 
         # Build prompt
         prompt = PROMPT_TEMPLATE.format(
@@ -165,19 +204,18 @@ class RAGPipeline:
             question=question,
         )
 
-        # Generate
+        # Generate. return_full_text=False makes the pipeline return only the
+        # newly generated tokens, so we don't rely on slicing off the prompt.
         output = self.generator(
             prompt,
-            max_new_tokens=512,
+            max_new_tokens=max_new_tokens,
             do_sample=False,
-            temperature=1.0,
             repetition_penalty=1.1,
+            return_full_text=False,
             pad_token_id=self.tokenizer.eos_token_id,
         )
 
-        # Strip the prompt from the output
-        generated = output[0]["generated_text"]
-        answer = generated[len(prompt) :].strip()
+        answer = output[0]["generated_text"].strip()
 
         return {
             "question": question,

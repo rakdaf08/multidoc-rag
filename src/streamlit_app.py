@@ -1,6 +1,6 @@
 """
 streamlit_app.py — RAG Chatbot UI
-Run with: streamlit run app/streamlit_app.py
+Run with: streamlit run src/streamlit_app.py
 """
 
 import sys
