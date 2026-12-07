@@ -8,6 +8,12 @@ Chatbot berbasis **Retrieval-Augmented Generation (RAG)** yang menjawab pertanya
 
 ---
 
+## Arsitektur
+
+![Diagram arsitektur](Flowchart.png)
+
+---
+
 ## Tech Stack
 
 | Component      | Library / Model                        |
@@ -140,3 +146,10 @@ memuat LLM, jadi yang diunduh hanya model embedding (~80 MB), bukan TinyLlama
 | `top_k`         | 5                   | Jumlah dokumen teks relevan yang diambil per kueri   |
 | Embedding model | all-MiniLM-L6-v2    | Model representasi semantik (384 dimensi)            |
 | LLM             | TinyLlama-1.1B-Chat | Model generator teks lokal (~2.2GB VRAM/RAM)         |
+
+---
+
+## Lisensi
+
+[MIT](LICENSE). Dokumen PDF-nya tidak termasuk: berkas itu berasal dari dataset
+Kaggle di atas dan tunduk pada ketentuan dataset tersebut.

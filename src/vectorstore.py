@@ -14,9 +14,16 @@ class VectorStore:
         self.metadata: List[Dict[str, Any]] = []
 
     def add(self, embeddings: np.ndarray, chunks: List[Dict[str, Any]]) -> None:
-        assert embeddings.shape[0] == len(
-            chunks
-        ), "Number of embeddings must match number of chunks"
+        if embeddings.shape[0] != len(chunks):
+            raise ValueError(
+                f"{embeddings.shape[0]} embedding(s) but {len(chunks)} chunk(s); "
+                "every vector needs exactly one metadata record"
+            )
+        if embeddings.shape[1] != self.embedding_dim:
+            raise ValueError(
+                f"embeddings are {embeddings.shape[1]}-dimensional but this store "
+                f"is {self.embedding_dim}-dimensional"
+            )
         self.index.add(embeddings)
         self.metadata.extend(chunks)
         print(f"VectorStore: {self.index.ntotal} vector(s) indexed")
@@ -24,6 +31,15 @@ class VectorStore:
     def search(
         self, query_vec: np.ndarray, top_k: int = 5
     ) -> List[Tuple[Dict[str, Any], float]]:
+        if self.index.ntotal == 0:
+            return []
+        if query_vec.shape[1] != self.index.d:
+            raise ValueError(
+                f"query is {query_vec.shape[1]}-dimensional but the index is "
+                f"{self.index.d}-dimensional; it was probably built with a "
+                "different embedding model"
+            )
+
         top_k = min(top_k, self.index.ntotal)
         scores, indices = self.index.search(query_vec, top_k)
 
@@ -66,6 +82,23 @@ class VectorStore:
 
         with open(meta_path, "rb") as f:
             store.metadata = pickle.load(f)
+
+        # The index and the metadata are two separate files, and the split
+        # workflow in RUNBOOK.md has people copy them by hand. A mismatched
+        # pair would otherwise load happily and cite the wrong documents.
+        if store.index.ntotal != len(store.metadata):
+            raise ValueError(
+                f"'{save_dir}' is inconsistent: the index holds "
+                f"{store.index.ntotal} vector(s) but the metadata describes "
+                f"{len(store.metadata)} chunk(s). Both files must come from the "
+                "same indexing run; copy faiss_index.bin and metadata.pkl together."
+            )
+        if store.index.d != embedding_dim:
+            raise ValueError(
+                f"'{save_dir}' was built with {store.index.d}-dimensional vectors "
+                f"but the current embedding model produces {embedding_dim}. "
+                "Rebuild the index or switch back to the original model."
+            )
 
         print(
             f"VectorStore loaded from '{save_dir}' " f"({store.index.ntotal} vectors)"

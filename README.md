@@ -18,6 +18,8 @@ PDFs ──▶ extract text ──▶ chunk ──▶ embed ──▶ FAISS inde
 question ──▶ embed ──▶ search top-k ──▶ relevance gate ──▶ prompt ──▶ answer + citations
 ```
 
+![Pipeline architecture](Flowchart.png)
+
 Each stage is one module in `src/`, callable on its own:
 
 | Stage | Module | What it does |
@@ -141,6 +143,11 @@ The dataset's own `lcwa_gov_pdf_metadata.csv` carries the provenance of each
 file: `urlkey`/`original` (source URL), `timestamp` (archive date),
 `pdf_version`/`creator_tool`/`producer`, `pages`/`page_width`/`page_height`/`file_size`,
 and `sha256`/`sha512`/`digest` — the hash that names each PDF on disk.
+
+## License
+
+[MIT](LICENSE). The PDFs are not covered by it: they come from the Kaggle
+dataset above and keep whatever terms apply there.
 
 ## Limitations
 
