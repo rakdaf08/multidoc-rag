@@ -36,7 +36,7 @@ with st.sidebar:
 
     # Detect Kaggle environment to set absolute paths as defaults
     is_kaggle = os.path.exists("/kaggle/working")
-    kaggle_project_root = "/kaggle/working/nolimit-ds-test-rakadaffa"
+    kaggle_project_root = "/kaggle/working/multidoc-rag"
     
     if is_kaggle and os.path.exists(kaggle_project_root):
         default_pdf_dir = os.path.join(kaggle_project_root, "data/pdfs")

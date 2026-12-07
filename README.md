@@ -1,166 +1,155 @@
-# 📄 Multi-Document PDF RAG Assistant
+# Multi-Document PDF RAG Assistant
 
-Chatbot berbasis **Retrieval-Augmented Generation (RAG)** yang menjawab pertanyaan berdasarkan kumpulan dokumen PDF.
+*English · [Bahasa Indonesia](README.id.md)*
 
----
+Ask questions across a collection of PDFs and get an answer with the pages it
+came from. Retrieval-augmented generation built from parts — pypdf, MiniLM,
+FAISS, TinyLlama — with no RAG framework in between, so every stage is visible
+and swappable.
 
-## Tech Stack
+> Want to run it? [**RUNBOOK.md**](RUNBOOK.md) is a step-by-step guide covering
+> local, Kaggle, and split execution.
 
-| Component      | Library / Model                        |
-| -------------- | -------------------------------------- |
-| PDF Extraction | pypdf                                  |
-| Embeddings     | sentence-transformers/all-MiniLM-L6-v2 |
-| Vector DB      | FAISS (IndexFlatIP)                    |
-| Language Model | TinyLlama/TinyLlama-1.1B-Chat-v1.0     |
-| UI (Bonus)     | Streamlit                              |
-
----
-
-## Chosen Models
-
-### 1. Embedding Model: `sentence-transformers/all-MiniLM-L6-v2`
-
-- **Dimensionality**: 384 dimensions.
-- **Rationale**: Merupakan model embedding yang sangat ringan, efisien, dan cepat. Memiliki performa luar biasa dalam pemetaan semantik dokumen teks (mapping text to dense vectors) dan sangat cocok untuk dijalankan pada perangkat lokal dengan memory footprint (RAM/VRAM) yang minimal.
-- **Similarity Metric**: Menggunakan metrik **Cosine Similarity** (diimplementasikan via FAISS `IndexFlatIP` dengan vektor hasil L2-normalisasi) untuk mencari chunk teks yang paling relevan dengan query pengguna.
-
-### 2. Large Language Model: `TinyLlama/TinyLlama-1.1B-Chat-v1.0`
-
-- **Size**: 1.1 Miliar parameters (~2.2 GB VRAM/RAM required).
-- **Rationale**: Model bahasa kausal (Causal LM) berukuran mini yang dioptimalkan untuk percakapan (chat). Pilihan terbaik untuk eksekusi lokal pada CPU maupun GPU kelas konsumen. Mendukung template instruksi percakapan standar secara konsisten sehingga andal dalam memproses prompt RAG.
-
----
-
-## Dataset Source & Annotations
-
-- **Source**: Dataset ini diperoleh dari public source di Kaggle: [Dataset of PDF Files by Manisha717](https://www.kaggle.com/datasets/manisha717/dataset-of-pdf-files). Dokumen PDF di dalamnya bersumber dari **Library of Congress Web Archives (LCWA)** untuk dokumen berekstensi `.pdf` pada domain `.gov`.
-- **License**: Berdasarkan metadata Kaggle, lisensi dataset ini adalah **Unknown / Creative Work** (merupakan data publik terbuka yang ditujukan untuk keperluan testing, evaluasi, dan riset RAG).
-- **Annotations & Metadata**: Metadata dataset lengkap disediakan di dalam file [lcwa_gov_pdf_metadata.csv](file:///C:/Users/rakad/OneDrive/Dokumen/Projects/nolimit-ds-test-rakadaffa/data/pdfs/lcwa_gov_pdf_metadata.csv) dengan rincian kolom annotations sebagai berikut:
-  - `urlkey` / `original`: URL asal dari dokumen PDF pemerintah yang diarsipkan.
-  - `timestamp`: Waktu saat dokumen diarsipkan.
-  - `pdf_version`, `creator_tool`, `producer`: Metadata metadata penyusun file PDF.
-  - `pages`, `page_width`, `page_height`, `file_size`: Dimensi halaman dan ukuran file fisik PDF.
-  - `sha256` / `sha512` / `digest`: Hash kriptografis unik yang digunakan untuk penamaan file PDF fisik di dalam folder `data/pdfs/`.
-
----
-
-## Repository Structure
+## How it works
 
 ```
-nolimit-ds-test-raka/
-├── data/
-│   └── pdfs/               ← Test dataset (30 File)
-│
-├── notebook/
-│   ├── rag_pipeline_kaggle.ipynb   ← Notebook untuk kaggle
-│   └── rag_pipeline.ipynb          ← Notebook lokal
-│
-├── src/
-│   ├── loader.py           ← PDF loading & metadata extraction
-│   ├── chunker.py          ← sliding window text chunking
-│   ├── embedder.py         ← SentenceTransformer encoding
-│   ├── vectorstore.py      ← FAISS index build/save/load/search
-│   ├── retriever.py        ← query → top-k chunks
-│   └── rag_pipeline.py     ← orchestrator pipeline utama + LLM
-│
-├── faiss_index/            ← Dibuat otomatis setelah indexing
-│   ├── faiss_index.bin
-│   └── metadata.pkl
-│
-├── outputs/                ← Hasil running evaluasi & sample
-│   ├── sample_results.md
-│   └── evaluation_results.md
-│
-├── flowchart/
-│   └── rag_pipeline.png    ← Diagram arsitektur sistem
-│
-├── requirements.txt
-├── README.md
-└── PLAN.md
+PDFs ──▶ extract text ──▶ chunk ──▶ embed ──▶ FAISS index
+                                                   │
+question ──▶ embed ──▶ search top-k ──▶ relevance gate ──▶ prompt ──▶ answer + citations
 ```
 
----
+Each stage is one module in `src/`, callable on its own:
 
-## Setup & Installation Instructions
+| Stage | Module | What it does |
+| --- | --- | --- |
+| Extract | `loader.py` | pypdf, one record per page, keeps page numbers for citation |
+| Chunk | `chunker.py` | 500-char sliding window, 100-char overlap, snapped to word boundaries |
+| Embed | `embedder.py` | all-MiniLM-L6-v2, 384 dimensions |
+| Store | `vectorstore.py` | FAISS `IndexFlatIP` over L2-normalised vectors, so inner product is cosine similarity |
+| Retrieve | `retriever.py` | top-k chunks with scores and source metadata |
+| Generate | `rag_pipeline.py` | relevance gate, context budgeting, TinyLlama, citation formatting |
 
-### 1. Setup Lokal (Local Environment Setup)
+Two details that matter more than the model choice:
 
-Ikuti langkah-langkah di bawah ini untuk memasang dan menjalankan aplikasi secara lokal:
+**A relevance gate.** If nothing is retrieved, or the best match scores below
+0.3 cosine, the pipeline returns a fixed "not found" answer *without* calling
+the LLM. A small model handed irrelevant context will confabulate fluently, and
+refusing to answer is the more useful behaviour.
 
-#### **Prasyarat (Prerequisites)**:
+**A context budget.** TinyLlama's window is 2048 tokens. The prompt scaffolding
+and the answer allowance are measured first, and the retrieved context is
+truncated to whatever is left, so a long retrieval cannot silently push the
+question out of the window.
 
-- Python versi 3.9 ke atas terinstall di sistem Anda.
+## Results
 
-#### **Langkah-langkah Instalasi**:
+Indexed on a Kaggle T4 over the full source dataset:
 
-1.  **Clone Repository** ke komputer Anda.
-2.  **Buat Virtual Environment** di folder proyek:
-    ```bash
-    python -m venv .venv
-    ```
-3.  **Aktifkan Virtual Environment**:
-    - **Windows (PowerShell)**:
-      ```powershell
-      .venv\Scripts\activate
-      ```
-    - **Linux / macOS**:
-      ```bash
-      source .venv/bin/activate
-      ```
-4.  **Install Dependencies**:
-    ```bash
-    pip install -r requirements.txt
-    ```
-    _Catatan: File `requirements.txt` telah dikonfigurasi untuk Windows lokal dengan menggunakan `faiss-cpu`. Jika berjalan di Google Colab dengan GPU, gunakan `faiss-gpu`._
+| | |
+| --- | --- |
+| PDFs indexed | 960 |
+| Chunks embedded | 81,539 |
+| Vector dimensions | 384 |
+| Index type | FAISS `IndexFlatIP` (exact search) |
 
-#### **Menjalankan Pipeline RAG via Python CLI**:
+Retrieval quality on the evaluation questions, measured as cosine similarity of
+the top-ranked chunk (`outputs/kaggle_evaluation_results.md`):
 
-Masuk ke folder `src` dan jalankan perintah Python berikut:
+| Question | Top score | Source page |
+| --- | --- | --- |
+| Main topic of the first document | 0.523 | p. 96 |
+| Summarise key points of the collection | 0.468 | p. 5 |
+| Information about any technical topic | 0.583 | p. 69 |
+| Conclusions or recommendations | 0.593 | p. 3 |
+| Data, statistics, or numbers mentioned | 0.561 | p. 2 |
+
+**Retrieval works; the generator is the bottleneck.** The retrieved pages are
+consistently on-topic and the citations point at real content. The answers
+TinyLlama writes from them are weak — "the main topic discussed in the
+documents is the relevance of documents" is a fair sample. That is the expected
+ceiling for a 1.1B model, not a retrieval failure, and it is the honest result
+of choosing a model that runs on a laptop CPU.
+
+Because the stages are decoupled, swapping the generator is a one-line change
+in `rag_pipeline.py` (`LLM_MODEL`); the index and retrieval do not change.
+
+## Quick start
 
 ```bash
-cd src
-python -c "
-from rag_pipeline import RAGPipeline
-pipe = RAGPipeline()
-pipe.index()
-result = pipe.query('What is the main topic of the documents?')
-print('ANSWER:', result['answer'])
-"
-```
+python -m venv .venv
+.venv\Scripts\activate          # Windows; source .venv/bin/activate elsewhere
+pip install -r requirements.txt
 
-#### **Menjalankan Streamlit Chatbot UI**:
-
-Untuk meluncurkan antarmuka web lokal (Streamlit):
-
-```bash
+python scripts/get_data.py --sample 30 --index
 streamlit run src/streamlit_app.py
 ```
 
-Aplikasi akan otomatis terbuka pada browser Anda di tautan: **`http://localhost:8501`**
+`scripts/get_data.py` downloads the source dataset from Kaggle and builds the
+index. Neither the PDFs nor the index is stored in git: the documents belong to
+the dataset they came from, and the index is derived data any clone can
+rebuild. Downloading needs Kaggle credentials; if you already have PDFs in
+`data/pdfs/`, `--index` alone is enough.
 
----
+Indexing does not load the LLM, so building an index costs an 80 MB embedding
+model rather than TinyLlama's 2.2 GB.
 
-### 2. Setup Kaggle (Cloud Execution)
+For the CLI, Kaggle, and split local/cloud workflows, see
+[RUNBOOK.md](RUNBOOK.md).
 
-Jika Anda ingin menjalankan notebook di Kaggle:
+## Models
 
-1.  Buat **Notebook** baru di Kaggle.
-2.  Unggah berkas notebook khusus kaggle ke Kaggle Notebook Anda.
-3.  Ubah pengaturan **Accelerator** di panel kanan menjadi **GPU T4** untuk mengaktifkan pemrosesan GPU secara gratis.
-4.  Tambahkan input dataset ke notebook Anda dengan mengeklik tombol **Add Input** di kanan atas, lalu cari dataset: **`manisha717/dataset-of-pdf-files`**.
-5.  Jalankan cell **0** (Runtime Check) untuk memverifikasi GPU aktif.
-6.  Jalankan cell **1** (Install Dependencies) untuk menginstal semua pustaka pendukung (termasuk `faiss-gpu`).
-7.  Jalankan cell **2** untuk memuat pustaka pembantu secara otomatis.
-8.  Jalankan cell hingga selesai untuk memproses indeks FAISS, memuat TinyLlama, menguji kueri RAG, dan melakukan evaluasi.
+**Embeddings — `sentence-transformers/all-MiniLM-L6-v2`.** 384 dimensions, about
+80 MB. Strong semantic retrieval for its size and fast enough to embed 80k
+chunks on a single T4. Vectors are L2-normalised so FAISS inner product gives
+cosine similarity.
 
----
+**Generation — `TinyLlama/TinyLlama-1.1B-Chat-v1.0`.** 1.1B parameters, roughly
+2.2 GB. Chosen so the whole pipeline runs locally on CPU with no API key and no
+data leaving the machine. It follows the chat template reliably, which keeps
+the RAG prompt well formed. Its answer quality is the main limitation of this
+project — see Results.
 
-## Configuration
+## Repository structure
 
-| Parameter       | Default             | Description                                          |
-| --------------- | ------------------- | ---------------------------------------------------- |
-| `chunk_size`    | 500                 | Ukuran karakter per chunk teks                       |
-| `chunk_overlap` | 100                 | Jumlah karakter tumpang tindih (overlap) antar chunk |
-| `top_k`         | 5                   | Jumlah dokumen teks relevan yang diambil per kueri   |
-| Embedding model | all-MiniLM-L6-v2    | Model representasi semantik (384 dimensi)            |
-| LLM             | TinyLlama-1.1B-Chat | Model generator teks lokal (~2.2GB VRAM/RAM)         |
+```
+src/
+  loader.py         PDF text extraction, page-level records
+  chunker.py        sliding-window chunking on word boundaries
+  embedder.py       SentenceTransformer encoding
+  vectorstore.py    FAISS index build / save / load / search
+  retriever.py      query to top-k chunks with scores
+  rag_pipeline.py   orchestration, relevance gate, context budget, LLM
+  streamlit_app.py  chat UI
+scripts/
+  get_data.py       fetch the dataset and rebuild the index
+notebook/
+  rag_pipeline.ipynb          local walkthrough
+  rag_pipeline-kaggle.ipynb   Kaggle GPU run over the full dataset
+outputs/            evaluation and sample runs
+Flowchart.png       architecture diagram
+```
+
+## Dataset
+
+[Dataset of PDF Files](https://www.kaggle.com/datasets/manisha717/dataset-of-pdf-files)
+by Manisha717 on Kaggle — `.pdf` documents on `.gov` domains, archived by the
+**Library of Congress Web Archives (LCWA)**. Kaggle lists the license as
+*Unknown / Creative Work*; it is open public data intended for testing and
+research.
+
+The dataset's own `lcwa_gov_pdf_metadata.csv` carries the provenance of each
+file: `urlkey`/`original` (source URL), `timestamp` (archive date),
+`pdf_version`/`creator_tool`/`producer`, `pages`/`page_width`/`page_height`/`file_size`,
+and `sha256`/`sha512`/`digest` — the hash that names each PDF on disk.
+
+## Limitations
+
+- Answer quality is capped by TinyLlama. Retrieval is the strong half of this
+  system.
+- `IndexFlatIP` is exact brute-force search. Correct and simple at 81k chunks;
+  an approximate index (IVF, HNSW) would be needed well beyond that.
+- Chunking is fixed-size over characters, not structure-aware. Tables and
+  multi-column layouts extract poorly through pypdf.
+- Scanned PDFs without a text layer yield nothing; there is no OCR stage.
+- No reranking between retrieval and generation, which is the cheapest
+  available quality win.
