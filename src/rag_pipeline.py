@@ -4,7 +4,12 @@ from pathlib import Path
 from typing import List, Dict, Any, Optional
 
 import torch
-from transformers import AutoTokenizer, AutoModelForCausalLM, pipeline
+from transformers import (
+    AutoModelForCausalLM,
+    AutoTokenizer,
+    GenerationConfig,
+    pipeline,
+)
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -83,8 +88,18 @@ class RAGPipeline:
         self.vector_store: Optional[VectorStore] = None
         self.retriever: Optional[Retriever] = None
 
-        # LLM
-        self._load_llm(llm_model, load_in_4bit)
+        # The LLM is loaded on the first query rather than here. Indexing and
+        # retrieval never need it, and on CPU it is 1.1B parameters in float32
+        # (~4.4 GB), which made "load the index" look as if it had hung.
+        self.llm_model = llm_model
+        self.load_in_4bit = load_in_4bit
+        self.tokenizer = None
+        self.llm = None
+        self.generator = None
+
+    def _ensure_llm(self) -> None:
+        if self.generator is None:
+            self._load_llm(self.llm_model, self.load_in_4bit)
 
     def _load_llm(self, model_name: str, load_in_4bit: bool) -> None:
         print(f"Loading LLM: {model_name}")
@@ -176,6 +191,9 @@ class RAGPipeline:
         context = self.retriever.format_context(raw_results)
         citations = self.retriever.format_citations(raw_results)
 
+        # Past the gate, so an answer is actually going to be generated.
+        self._ensure_llm()
+
         max_new_tokens = 512 if self.device == "cuda" else 256
 
         # Truncate the context so prompt + answer fit inside the model window.
@@ -208,11 +226,13 @@ class RAGPipeline:
         # newly generated tokens, so we don't rely on slicing off the prompt.
         output = self.generator(
             prompt,
-            max_new_tokens=max_new_tokens,
-            do_sample=False,
-            repetition_penalty=1.1,
+            generation_config=GenerationConfig(
+                max_new_tokens=max_new_tokens,
+                do_sample=False,
+                repetition_penalty=1.1,
+                pad_token_id=self.tokenizer.eos_token_id,
+            ),
             return_full_text=False,
-            pad_token_id=self.tokenizer.eos_token_id,
         )
 
         answer = output[0]["generated_text"].strip()
